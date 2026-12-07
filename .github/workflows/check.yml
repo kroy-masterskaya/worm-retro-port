@@ -1,0 +1,53 @@
+name: Build and verify Worm
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Zig 0.14.1
+        run: |
+          curl -fL --retry 3 https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz -o zig.tar.xz
+          printf '%s  %s\n' 24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c zig.tar.xz | sha256sum --check
+          tar -xf zig.tar.xz
+          realpath zig-x86_64-linux-0.14.1 >> "$GITHUB_PATH"
+      - name: Build and test
+        run: make -j2 all test
+      - name: Record Linux state for Windows comparison
+        run: |
+          build/linux/worm --probe 51 'l.l' > build/windows/growth.txt
+          build/linux/worm --probe 1 'h' > build/windows/collision.txt
+          cp LICENSE.Worm build/windows/
+          cp vendor/wasm3/LICENSE build/windows/LICENSE.wasm3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worm-windows
+          path: build/windows/
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: worm-windows
+          path: game
+      - name: Run x86 executable and compare full game state
+        shell: pwsh
+        working-directory: game
+        run: |
+          $version = & .\Worm.exe --version
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '32-bit host') { throw 'Expected a running x86 executable' }
+          $version
+          $growth = & .\Worm.exe --probe 51 'l.l'
+          if ($LASTEXITCODE -ne 0 -or $growth -cne (Get-Content growth.txt)) { throw 'Growth differs from Linux' }
+          $collision = & .\Worm.exe --probe 1 'h'
+          if ($LASTEXITCODE -ne 0 -or $collision -cne (Get-Content collision.txt)) { throw 'Collision differs from Linux' }
+          'Windows x86: startup, growth, timer step, and collision match Linux'
