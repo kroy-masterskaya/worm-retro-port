@@ -18,7 +18,15 @@
   .stats div { background: #192820; border-radius: 6px; padding: 8px 11px; min-width: 53px; }
   .stats span { display: block; color: #adc5b1; font-size: .72rem; }
   .stats strong { font: bold 1.35rem ui-monospace, monospace; }
-  canvas { display: block; margin-top: 20px; width: 100%; height: auto; border: 1px solid #42644b; border-radius: 9px; background: #111f17; }
+  .field { position: relative; margin-top: 20px; }
+  canvas { display: block; width: 100%; height: auto; border: 1px solid #42644b; border-radius: 9px; background: #111f17; }
+  .result { position: absolute; inset: 0; display: grid; place-items: center;
+    border-radius: 9px; background: #101914b8; padding: 14px; text-align: center; }
+  .result[hidden] { display: none; }
+  .result div { padding: clamp(12px, 3vw, 24px) clamp(22px, 7vw, 52px);
+    border: 1px solid #d99085; border-radius: 8px; background: #231a18; }
+  .result h2 { margin: 0; color: #ffb1a2; font: bold clamp(1.35rem, 5vw, 2.5rem) ui-monospace, monospace; }
+  .result p { margin: 7px 0 0; color: #f3e0da; }
   #status { margin: 13px 0; min-height: 1.4em; }
   button { font: inherit; color: #e1efdf; background: #22402d; border: 1px solid #4a7056;
     border-radius: 6px; padding: 8px 12px; cursor: pointer; touch-action: manipulation; }
@@ -41,7 +49,12 @@
     <div><span>Длина</span><strong id="length">8</strong></div>
   </div>
 </header>
-<canvas id="board" width="616" height="352" aria-label="Игровое поле Worm"></canvas>
+<div class="field">
+  <canvas id="board" width="616" height="352" aria-label="Игровое поле Worm"></canvas>
+  <div id="loss" class="result" role="status" hidden>
+    <div><h2>Поражение</h2><p>Итоговый счёт <strong id="final-score">0</strong></p></div>
+  </div>
+</div>
 <p id="status" role="status">Загрузка игры…</p>
 <div class="actions">
   <button id="restart">Новая игра</button>
@@ -52,26 +65,31 @@
     <button type="button" data-move="l" aria-label="Вправо">→</button>
   </div>
 </div>
-<p>Стрелки или H J K L для движения. Пробел начинает новую партию.</p>
+<p>Стрелки или WASD для движения. Пробел начинает новую партию.</p>
 </main>
 <script>
 "use strict";
-const moduleBytes = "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";
+const moduleBytes = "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";
 const WIDTH = 28, HEIGHT = 16, CELL = 22, CELLS = WIDTH * HEIGHT;
 const SCORE = CELLS, STATUS = CELLS + 1, LENGTH = CELLS + 2;
-const PLAYING = 1, TURN_MS = 1000;
+const PLAYING = 1, LOST = 2, TURN_MS = 1000;
 const canvas = document.getElementById("board");
 const context = canvas.getContext("2d");
 const score = document.getElementById("score");
 const length = document.getElementById("length");
 const statusLine = document.getElementById("status");
+const loss = document.getElementById("loss");
+const finalScore = document.getElementById("final-score");
 const messages = [
-  "Нажми стрелку, чтобы начать. Собирай цифры и обходи стены и хвост.",
+  "Нажми стрелку или WASD, чтобы начать. Собирай цифры и обходи стены и хвост.",
   "Собирай цифры, чтобы расти. Червь продолжает двигаться сам.",
-  "Столкновение. Нажми пробел или «Новая игра», чтобы попробовать снова.",
+  "Нажми пробел или «Новая игра», чтобы попробовать снова.",
   "Поле заполнено! Можно начать новую партию."
 ];
-const arrows = { ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l" };
+const directions = {
+  ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l",
+  KeyA: "h", KeyS: "j", KeyW: "k", KeyD: "l"
+};
 
 async function boot() {
   const bytes = Uint8Array.from(atob(moduleBytes), char => char.charCodeAt(0));
@@ -82,9 +100,12 @@ async function boot() {
 
   function draw() {
     const field = new Uint8Array(game.memory.buffer, game.worm_board(), CELLS);
-    score.textContent = game.worm_read(SCORE);
+    const points = game.worm_read(SCORE);
+    score.textContent = points;
     length.textContent = game.worm_read(LENGTH);
     status = game.worm_read(STATUS);
+    if (status === LOST) finalScore.textContent = points;
+    loss.hidden = status !== LOST;
     if (statusLine.textContent !== messages[status]) statusLine.textContent = messages[status];
     context.fillStyle = "#111f17";
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -106,10 +127,13 @@ async function boot() {
     }
   }
 
-  function move(key) {
-    game.worm_step(key);
+  function refreshAfterMove() {
     deadline = performance.now() + TURN_MS;
     draw();
+  }
+
+  function turn(direction) {
+    if (game.worm_turn(direction.charCodeAt(0))) refreshAfterMove();
   }
 
   const fixedSeed = new URLSearchParams(location.search).get("seed");
@@ -120,14 +144,17 @@ async function boot() {
   }
 
   function tick(now) {
-    if (status === PLAYING && now >= deadline && !document.hidden) move(0);
+    if (status === PLAYING && now >= deadline && !document.hidden) {
+      game.worm_step(0);
+      refreshAfterMove();
+    }
     requestAnimationFrame(tick);
   }
 
   document.addEventListener("visibilitychange", () => { deadline = performance.now() + TURN_MS; });
   document.getElementById("restart").addEventListener("click", reset);
   for (const button of document.querySelectorAll("button[data-move]"))
-    button.addEventListener("click", () => move(button.dataset.move.charCodeAt(0)));
+    button.addEventListener("click", () => turn(button.dataset.move));
 
   window.addEventListener("keydown", event => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -136,10 +163,10 @@ async function boot() {
       if (!event.repeat) reset();
       return;
     }
-    const key = arrows[event.key] || (/^[hjklHJKL]$/.test(event.key) ? event.key : "");
+    const key = directions[event.code];
     if (key) {
       event.preventDefault();
-      if (!event.repeat) move(key.charCodeAt(0));
+      if (!event.repeat) turn(key);
     }
   });
 
