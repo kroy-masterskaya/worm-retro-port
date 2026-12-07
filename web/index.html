@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worm (1980)</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #e1efdf; background: #101914; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+  main { width: min(100%, 630px); }
+  header, .actions { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+  h1 { margin: 0 0 5px; font: bold clamp(2rem, 9vw, 3.2rem)/1 ui-monospace, monospace; letter-spacing: -.08em; }
+  h1 span { color: #abcb9f; font-size: .54em; letter-spacing: 0; }
+  p { color: #b4cabb; font-size: .92rem; }
+  header p { margin: 0; }
+  .stats { display: flex; text-align: center; gap: 10px; }
+  .stats div { background: #192820; border-radius: 6px; padding: 8px 11px; min-width: 53px; }
+  .stats span { display: block; color: #adc5b1; font-size: .72rem; }
+  .stats strong { font: bold 1.35rem ui-monospace, monospace; }
+  canvas { display: block; margin-top: 20px; width: 100%; height: auto; border: 1px solid #42644b; border-radius: 9px; background: #111f17; }
+  #status { margin: 13px 0; min-height: 1.4em; }
+  button { font: inherit; color: #e1efdf; background: #22402d; border: 1px solid #4a7056;
+    border-radius: 6px; padding: 8px 12px; cursor: pointer; touch-action: manipulation; }
+  button:hover, button:focus-visible { background: #375941; }
+  .arrows { display: flex; gap: 5px; }
+  .arrows button { font-weight: bold; }
+  @media (max-width: 460px) {
+    body { padding: 14px; }
+    header p { max-width: 15ch; }
+    .actions { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>WORM <span>1980</span></h1><p>Порт игры Майкла Тоя</p></div>
+  <div class="stats">
+    <div><span>Счёт</span><strong id="score">0</strong></div>
+    <div><span>Длина</span><strong id="length">8</strong></div>
+  </div>
+</header>
+<canvas id="board" width="616" height="352" aria-label="Игровое поле Worm"></canvas>
+<p id="status" role="status">Загрузка игры…</p>
+<div class="actions">
+  <button id="restart">Новая игра</button>
+  <div class="arrows" aria-label="Управление">
+    <button type="button" data-move="h" aria-label="Влево">←</button>
+    <button type="button" data-move="k" aria-label="Вверх">↑</button>
+    <button type="button" data-move="j" aria-label="Вниз">↓</button>
+    <button type="button" data-move="l" aria-label="Вправо">→</button>
+  </div>
+</div>
+<p>Стрелки или H J K L для движения. Пробел начинает новую партию.</p>
+</main>
+<script>
+"use strict";
+const moduleBytes = "__WORM_WASM__";
+const WIDTH = 28, HEIGHT = 16, CELL = 22, CELLS = WIDTH * HEIGHT;
+const SCORE = CELLS, STATUS = CELLS + 1, LENGTH = CELLS + 2;
+const PLAYING = 1, TURN_MS = 1000;
+const canvas = document.getElementById("board");
+const context = canvas.getContext("2d");
+const score = document.getElementById("score");
+const length = document.getElementById("length");
+const statusLine = document.getElementById("status");
+const messages = [
+  "Нажми стрелку, чтобы начать. Собирай цифры и обходи стены и хвост.",
+  "Собирай цифры, чтобы расти. Червь продолжает двигаться сам.",
+  "Столкновение. Нажми пробел или «Новая игра», чтобы попробовать снова.",
+  "Поле заполнено! Можно начать новую партию."
+];
+const arrows = { ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l" };
+
+async function boot() {
+  const bytes = Uint8Array.from(atob(moduleBytes), char => char.charCodeAt(0));
+  const { instance } = await WebAssembly.instantiate(bytes);
+  const game = instance.exports;
+  let deadline = 0;
+  let status = 0;
+
+  function draw() {
+    const field = new Uint8Array(game.memory.buffer, game.worm_board(), CELLS);
+    score.textContent = game.worm_read(SCORE);
+    length.textContent = game.worm_read(LENGTH);
+    status = game.worm_read(STATUS);
+    if (statusLine.textContent !== messages[status]) statusLine.textContent = messages[status];
+    context.fillStyle = "#111f17";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.font = "bold 18px ui-monospace, Consolas, monospace";
+    context.textBaseline = "middle";
+    context.textAlign = "center";
+    for (let index = 0; index < CELLS; index++) {
+      const tile = field[index];
+      const x = (index % WIDTH) * CELL;
+      const y = Math.floor(index / WIDTH) * CELL;
+      if (tile === 32) {
+        context.fillStyle = "#264031";
+        context.fillRect(x + 10, y + 10, 2, 2);
+        continue;
+      }
+      context.fillStyle = tile === 42 ? "#63846d" : tile === 64 ? "#cff99f"
+        : tile === 111 ? "#89c870" : "#ffd27a";
+      context.fillText(String.fromCharCode(tile), x + CELL / 2, y + CELL / 2 + 1);
+    }
+  }
+
+  function move(key) {
+    game.worm_step(key);
+    deadline = performance.now() + TURN_MS;
+    draw();
+  }
+
+  const fixedSeed = new URLSearchParams(location.search).get("seed");
+  function reset() {
+    const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
+    game.worm_init(fixedSeed === null ? randomSeed : Number(fixedSeed) >>> 0);
+    draw();
+  }
+
+  function tick(now) {
+    if (status === PLAYING && now >= deadline && !document.hidden) move(0);
+    requestAnimationFrame(tick);
+  }
+
+  document.addEventListener("visibilitychange", () => { deadline = performance.now() + TURN_MS; });
+  document.getElementById("restart").addEventListener("click", reset);
+  for (const button of document.querySelectorAll("button[data-move]"))
+    button.addEventListener("click", () => move(button.dataset.move.charCodeAt(0)));
+
+  window.addEventListener("keydown", event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code === "Space") {
+      event.preventDefault();
+      if (!event.repeat) reset();
+      return;
+    }
+    const key = arrows[event.key] || (/^[hjklHJKL]$/.test(event.key) ? event.key : "");
+    if (key) {
+      event.preventDefault();
+      if (!event.repeat) move(key.charCodeAt(0));
+    }
+  });
+
+  reset();
+  requestAnimationFrame(tick);
+}
+boot().catch(error => {
+  statusLine.textContent = "Не удалось запустить WebAssembly в этом браузере.";
+  console.error(error);
+});
+</script>
+</body>
+</html>

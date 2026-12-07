@@ -1,6 +1,6 @@
 --- upstream/worm.c
 +++ src/worm.c
-@@ -29,38 +29,17 @@
+@@ -29,38 +29,19 @@
   * SUCH DAMAGE.
   */
  
@@ -33,6 +33,8 @@
 -#include <termios.h>
 -#include <unistd.h>
 +#include "interface.h"
++#include <stddef.h>
++#include <stdint.h>
  
  #define HEAD '@'
  #define BODY 'o'
@@ -42,7 +44,7 @@
  
  struct body {
  	int x;
-@@ -69,101 +48,34 @@
+@@ -69,101 +50,34 @@
  	struct body *next;
  };
  
@@ -161,7 +163,7 @@
  }
  
  static void
-@@ -174,15 +86,15 @@
+@@ -174,15 +88,15 @@
  
  	np = NULL;
  	head = newlink();
@@ -180,7 +182,7 @@
  			j *= -1;
  			np->x = bp->x;
  			np->y = bp->y + 1;
-@@ -197,65 +109,39 @@
+@@ -197,65 +111,39 @@
  	visible_len = start_len + 1;
  }
  
@@ -266,7 +268,7 @@
  }
  
  static void
-@@ -264,49 +150,27 @@
+@@ -264,49 +152,27 @@
  	int x,y;
  	struct body *nh;
  
@@ -321,7 +323,7 @@
  	}
  	lastch = ch;
  	if (growing == 0)
-@@ -314,24 +178,22 @@
+@@ -314,24 +180,22 @@
  		display(tail, ' ');
  		tail->next->prev = NULL;
  		nh = tail->next;
@@ -354,7 +356,7 @@
  	nh = newlink();
  	nh->next = NULL;
  	nh->prev = head;
-@@ -341,29 +203,65 @@
+@@ -341,29 +205,65 @@
  	display(nh, HEAD);
  	head = nh;
  	visible_len++;
@@ -436,5 +438,5 @@
 -	touchwin(tv);
 -	wrefresh(tv);
 -	alarm(1);
-+	return (int)(unsigned long)field;
++	return (int)(uintptr_t)field;
  }
