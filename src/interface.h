@@ -8,6 +8,7 @@ enum { TURN_MS = 1000 };
 
 void worm_init(unsigned seed);
 void worm_step(int key);
+int worm_turn(int key);
 int worm_read(int field);
 int worm_board(void);
 

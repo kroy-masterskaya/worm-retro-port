@@ -18,7 +18,15 @@
   .stats div { background: #192820; border-radius: 6px; padding: 8px 11px; min-width: 53px; }
   .stats span { display: block; color: #adc5b1; font-size: .72rem; }
   .stats strong { font: bold 1.35rem ui-monospace, monospace; }
-  canvas { display: block; margin-top: 20px; width: 100%; height: auto; border: 1px solid #42644b; border-radius: 9px; background: #111f17; }
+  .field { position: relative; margin-top: 20px; }
+  canvas { display: block; width: 100%; height: auto; border: 1px solid #42644b; border-radius: 9px; background: #111f17; }
+  .result { position: absolute; inset: 0; display: grid; place-items: center;
+    border-radius: 9px; background: #101914b8; padding: 14px; text-align: center; }
+  .result[hidden] { display: none; }
+  .result div { padding: clamp(12px, 3vw, 24px) clamp(22px, 7vw, 52px);
+    border: 1px solid #d99085; border-radius: 8px; background: #231a18; }
+  .result h2 { margin: 0; color: #ffb1a2; font: bold clamp(1.35rem, 5vw, 2.5rem) ui-monospace, monospace; }
+  .result p { margin: 7px 0 0; color: #f3e0da; }
   #status { margin: 13px 0; min-height: 1.4em; }
   button { font: inherit; color: #e1efdf; background: #22402d; border: 1px solid #4a7056;
     border-radius: 6px; padding: 8px 12px; cursor: pointer; touch-action: manipulation; }
@@ -41,7 +49,12 @@
     <div><span>Длина</span><strong id="length">8</strong></div>
   </div>
 </header>
-<canvas id="board" width="616" height="352" aria-label="Игровое поле Worm"></canvas>
+<div class="field">
+  <canvas id="board" width="616" height="352" aria-label="Игровое поле Worm"></canvas>
+  <div id="loss" class="result" role="status" hidden>
+    <div><h2>Поражение</h2><p>Итоговый счёт <strong id="final-score">0</strong></p></div>
+  </div>
+</div>
 <p id="status" role="status">Загрузка игры…</p>
 <div class="actions">
   <button id="restart">Новая игра</button>
@@ -52,26 +65,31 @@
     <button type="button" data-move="l" aria-label="Вправо">→</button>
   </div>
 </div>
-<p>Стрелки или H J K L для движения. Пробел начинает новую партию.</p>
+<p>Стрелки или WASD для движения. Пробел начинает новую партию.</p>
 </main>
 <script>
 "use strict";
 const moduleBytes = "__WORM_WASM__";
 const WIDTH = 28, HEIGHT = 16, CELL = 22, CELLS = WIDTH * HEIGHT;
 const SCORE = CELLS, STATUS = CELLS + 1, LENGTH = CELLS + 2;
-const PLAYING = 1, TURN_MS = 1000;
+const PLAYING = 1, LOST = 2, TURN_MS = 1000;
 const canvas = document.getElementById("board");
 const context = canvas.getContext("2d");
 const score = document.getElementById("score");
 const length = document.getElementById("length");
 const statusLine = document.getElementById("status");
+const loss = document.getElementById("loss");
+const finalScore = document.getElementById("final-score");
 const messages = [
-  "Нажми стрелку, чтобы начать. Собирай цифры и обходи стены и хвост.",
+  "Нажми стрелку или WASD, чтобы начать. Собирай цифры и обходи стены и хвост.",
   "Собирай цифры, чтобы расти. Червь продолжает двигаться сам.",
-  "Столкновение. Нажми пробел или «Новая игра», чтобы попробовать снова.",
+  "Нажми пробел или «Новая игра», чтобы попробовать снова.",
   "Поле заполнено! Можно начать новую партию."
 ];
-const arrows = { ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l" };
+const directions = {
+  ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l",
+  KeyA: "h", KeyS: "j", KeyW: "k", KeyD: "l"
+};
 
 async function boot() {
   const bytes = Uint8Array.from(atob(moduleBytes), char => char.charCodeAt(0));
@@ -82,9 +100,12 @@ async function boot() {
 
   function draw() {
     const field = new Uint8Array(game.memory.buffer, game.worm_board(), CELLS);
-    score.textContent = game.worm_read(SCORE);
+    const points = game.worm_read(SCORE);
+    score.textContent = points;
     length.textContent = game.worm_read(LENGTH);
     status = game.worm_read(STATUS);
+    if (status === LOST) finalScore.textContent = points;
+    loss.hidden = status !== LOST;
     if (statusLine.textContent !== messages[status]) statusLine.textContent = messages[status];
     context.fillStyle = "#111f17";
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -106,10 +127,13 @@ async function boot() {
     }
   }
 
-  function move(key) {
-    game.worm_step(key);
+  function refreshAfterMove() {
     deadline = performance.now() + TURN_MS;
     draw();
+  }
+
+  function turn(direction) {
+    if (game.worm_turn(direction.charCodeAt(0))) refreshAfterMove();
   }
 
   const fixedSeed = new URLSearchParams(location.search).get("seed");
@@ -120,14 +144,17 @@ async function boot() {
   }
 
   function tick(now) {
-    if (status === PLAYING && now >= deadline && !document.hidden) move(0);
+    if (status === PLAYING && now >= deadline && !document.hidden) {
+      game.worm_step(0);
+      refreshAfterMove();
+    }
     requestAnimationFrame(tick);
   }
 
   document.addEventListener("visibilitychange", () => { deadline = performance.now() + TURN_MS; });
   document.getElementById("restart").addEventListener("click", reset);
   for (const button of document.querySelectorAll("button[data-move]"))
-    button.addEventListener("click", () => move(button.dataset.move.charCodeAt(0)));
+    button.addEventListener("click", () => turn(button.dataset.move));
 
   window.addEventListener("keydown", event => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -136,10 +163,10 @@ async function boot() {
       if (!event.repeat) reset();
       return;
     }
-    const key = arrows[event.key] || (/^[hjklHJKL]$/.test(event.key) ? event.key : "");
+    const key = directions[event.code];
     if (key) {
       event.preventDefault();
-      if (!event.repeat) move(key.charCodeAt(0));
+      if (!event.repeat) turn(key);
     }
   });
 

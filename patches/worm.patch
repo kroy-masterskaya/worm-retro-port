@@ -356,7 +356,7 @@
  	nh = newlink();
  	nh->next = NULL;
  	nh->prev = head;
-@@ -341,29 +205,65 @@
+@@ -341,29 +205,85 @@
  	display(nh, HEAD);
  	head = nh;
  	visible_len++;
@@ -377,14 +377,18 @@
 +		int x = i % WIDTH;
 +		int y = i / WIDTH;
 +		field[i] = (x == 0 || x == WIDTH-1 || y == 0 || y == HEIGHT-1) ? '*' : ' ';
-+	}
+ 	}
+-	if (!running)
+-		alarm(1);
 +	random_state = seed ? seed : 1;
 +	growing = running = score = lastch = 0;
 +	status = READY;
 +	life();
 +	prize();
-+}
-+
+ }
+ 
+-static void
+-crash(void)
 +void
 +worm_step(int key)
 +{
@@ -403,13 +407,29 @@
 +	while (running && status == PLAYING) {
 +		running--;
 +		process(lastch);
- 	}
--	if (!running)
--		alarm(1);
- }
- 
--static void
--crash(void)
++	}
++}
++
++/* Interactive inputs may turn perpendicular, but never into the neck. */
++int
++worm_turn(int key)
++{
++	if (status >= LOST)
++		return 0;
++	int opposite;
++	switch (key) {
++	case 'h': opposite = 'l'; break;
++	case 'j': opposite = 'k'; break;
++	case 'k': opposite = 'j'; break;
++	case 'l': opposite = 'h'; break;
++	default: return 0;
++	}
++	if ((status == READY ? 'l' : lastch) == opposite)
++		return 0;
++	worm_step(key);
++	return 1;
++}
++
 +int
 +worm_read(int index)
  {

@@ -64,6 +64,18 @@ step("L");
 assert.equal(readBoard().indexOf(HEAD), start.indexOf(HEAD) + 9);
 console.log("PASS: historical uppercase quick movement");
 
+game.worm_init(1);
+assert.equal(game.worm_turn("h".charCodeAt(0)), 0);
+assert.deepEqual(snapshot(), start);
+assert.equal(game.worm_turn("K".charCodeAt(0)), 0);
+assert.equal(game.worm_turn("k".charCodeAt(0)), 1);
+assert.equal(game.worm_turn("j".charCodeAt(0)), 0);
+assert.equal(readBoard().indexOf(HEAD), start.indexOf(HEAD) - WIDTH);
+assert.equal(game.worm_turn("h".charCodeAt(0)), 1);
+assert.equal(readBoard().indexOf(HEAD), start.indexOf(HEAD) - WIDTH - 1);
+console.log("PASS: interactive inputs move once and ignore U-turns");
+
+
 function properties(before, after, key) {
     const field = after.slice(0, CELLS);
     assert.deepEqual(field, readBoard());

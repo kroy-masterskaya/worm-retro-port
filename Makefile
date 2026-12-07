@@ -25,7 +25,7 @@ $(RULES): upstream/worm.c patches/worm.patch
 $(WASM): $(RULES) src/interface.h
 	$(ZIG) cc -target wasm32-freestanding -std=c11 -Oz -Wall -Wextra -Werror -nostdlib -Isrc \
 	  -Wl,--no-entry -Wl,--export=worm_init -Wl,--export=worm_step \
-	  -Wl,--export=worm_read -Wl,--export=worm_board $< -o $@
+	  -Wl,--export=worm_turn -Wl,--export=worm_read -Wl,--export=worm_board $< -o $@
 
 build/gen/module.h: $(WASM) tools/embed_c.py
 	$(PYTHON) tools/embed_c.py $< $@

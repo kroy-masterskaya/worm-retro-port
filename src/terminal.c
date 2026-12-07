@@ -7,31 +7,57 @@
 #include <time.h>
 
 #ifdef _WIN32
-#include <conio.h>
 #include <windows.h>
 
-static HANDLE output;
-static DWORD previous_mode;
+static HANDLE input, output;
+static DWORD previous_input_mode, previous_output_mode;
+
 static int setup(void)
 {
+    input = GetStdHandle(STD_INPUT_HANDLE);
     output = GetStdHandle(STD_OUTPUT_HANDLE);
-    return GetConsoleMode(output, &previous_mode) &&
-           SetConsoleMode(output, previous_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    if (!GetConsoleMode(input, &previous_input_mode) ||
+        !GetConsoleMode(output, &previous_output_mode)) return 0;
+    if (!SetConsoleMode(output, previous_output_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING))
+        return 0;
+    if (SetConsoleMode(input, previous_input_mode & ~ENABLE_PROCESSED_INPUT))
+        return 1;
+    SetConsoleMode(output, previous_output_mode);
+    return 0;
 }
-static void restore(void) { SetConsoleMode(output, previous_mode); }
+
+static void restore(void)
+{
+    SetConsoleMode(input, previous_input_mode);
+    SetConsoleMode(output, previous_output_mode);
+}
 
 static int read_key(void)
 {
-    if (!_kbhit()) return -1;
-    int key = _getch();
-    if (key != 0 && key != 224) return key;
-    switch (_getch()) {
-    case 72: return 'k';
-    case 80: return 'j';
-    case 75: return 'h';
-    case 77: return 'l';
-    default: return -1;
+    INPUT_RECORD event;
+    DWORD count;
+    while (GetNumberOfConsoleInputEvents(input, &count) && count) {
+        if (!ReadConsoleInputW(input, &event, 1, &count) || !count) break;
+        if (event.EventType != KEY_EVENT || !event.Event.KeyEvent.bKeyDown) continue;
+
+        const KEY_EVENT_RECORD key = event.Event.KeyEvent;
+        if (key.dwControlKeyState & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED)) continue;
+        if (key.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) {
+            if (key.wVirtualKeyCode == 'C') return 3;
+            continue;
+        }
+        switch (key.wVirtualKeyCode) {
+        case VK_UP: case 'W': return 'k';
+        case VK_DOWN: case 'S': return 'j';
+        case VK_LEFT: case 'A': return 'h';
+        case VK_RIGHT: case 'D': return 'l';
+        case VK_SPACE: return ' ';
+        case VK_ESCAPE: return 27;
+        case 'Q': return 'q';
+        default: break;
+        }
     }
+    return -1;
 }
 static uint64_t clock_ms(void) { return GetTickCount64(); }
 static void nap(void) { Sleep(8); }
@@ -61,7 +87,15 @@ static int read_byte(void)
 static int read_key(void)
 {
     int key = read_byte();
-    if (key != 27) return key;
+    switch (key) {
+    case 'w': case 'W': return 'k';
+    case 's': case 'S': return 'j';
+    case 'a': case 'A': return 'h';
+    case 'd': case 'D': return 'l';
+    case -1: case 'q': case 'Q': case ' ': case 3: return key;
+    case 27: break;
+    default: return -1;
+    }
     struct pollfd input = {STDIN_FILENO, POLLIN, 0};
     if (poll(&input, 1, 25) <= 0) return 27;
     key = read_byte();
@@ -106,10 +140,12 @@ static M3Result render(const Engine *engine, int *status)
         putchar('\n');
     }
     const char *hint = "Collect the digit and avoid the walls and your tail.";
-    if (*status == READY) hint = "Use an arrow to start.";
-    if (*status == LOST) hint = "Collision! Press SPACE to play again.";
+    if (*status == READY) hint = "Use an arrow or WASD to start.";
+    if (*status == LOST) hint = "\033[1;31mGAME OVER\033[0m  Press SPACE to play again.";
     if (*status == WON) hint = "You filled the board! Press SPACE to play again.";
-    printf("\n %s\033[K\n Arrows / HJKL   SPACE New game   Q Exit\033[J", hint);
+    if (*status == LOST) printf("\n FINAL SCORE %d\033[K", score);
+    else printf("\n\033[K");
+    printf("\n %s\033[K\n Arrows / WASD   SPACE New game   Q Exit\033[J", hint);
     fflush(stdout);
     return NULL;
 }
@@ -143,12 +179,18 @@ static M3Result play(const Engine *engine)
         int key = read_key();
         if (key == 'q' || key == 'Q' || key == 27 || key == 3) break;
         uint64_t now = clock_ms();
-        if (key == ' ') result = engine_init(engine, ++seed);
-        else if (key >= 0 && strchr("hjklHJKL", key) && key != 0)
-            result = engine_step(engine, key);
-        else if (status == PLAYING && now - last_turn >= TURN_MS)
+        int moved = 0;
+        if (key == ' ') {
+            result = engine_init(engine, ++seed);
+            moved = 1;
+        } else if (key >= 0) {
+            result = engine_turn(engine, key, &moved);
+        }
+        if (!result && !moved && status == PLAYING && now - last_turn >= TURN_MS) {
             result = engine_step(engine, 0);
-        else {
+            moved = 1;
+        }
+        if (!result && !moved) {
             nap();
             continue;
         }

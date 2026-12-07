@@ -20,6 +20,7 @@ M3Result engine_open(Engine *engine)
     }
     error = m3_FindFunction(&engine->init, engine->runtime, "worm_init");
     if (!error) error = m3_FindFunction(&engine->step, engine->runtime, "worm_step");
+    if (!error) error = m3_FindFunction(&engine->turn, engine->runtime, "worm_turn");
     if (!error) error = m3_FindFunction(&engine->read, engine->runtime, "worm_read");
     if (!error) error = m3_FindFunction(&engine->board, engine->runtime, "worm_board");
     return error;
@@ -39,6 +40,12 @@ M3Result engine_init(const Engine *engine, unsigned seed)
 M3Result engine_step(const Engine *engine, int key)
 {
     return m3_CallV(engine->step, key);
+}
+
+M3Result engine_turn(const Engine *engine, int key, int *moved)
+{
+    M3Result error = m3_CallV(engine->turn, key);
+    return error ? error : m3_GetResultsV(engine->turn, moved);
 }
 
 M3Result engine_read(const Engine *engine, int field, int *value)
