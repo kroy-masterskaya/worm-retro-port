@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Worm (1980)</title>
+<!-- Оформление страницы, поля, кнопок и панели поражения. -->
 <style>
   :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #e1efdf; background: #101914; }
   * { box-sizing: border-box; }
@@ -42,6 +43,7 @@
 </head>
 <body>
 <main>
+<!-- Заголовок и показатели партии. -->
 <header>
   <div><h1>WORM <span>1980</span></h1><p>Порт игры Майкла Тоя</p></div>
   <div class="stats">
@@ -49,6 +51,7 @@
     <div><span>Длина</span><strong id="length">8</strong></div>
   </div>
 </header>
+<!-- Холст игры и находящаяся над ним панель поражения. -->
 <div class="field">
   <canvas id="board" width="616" height="352" aria-label="Игровое поле Worm"></canvas>
   <div id="loss" class="result" role="status" hidden>
@@ -56,6 +59,7 @@
   </div>
 </div>
 <p id="status" role="status">Загрузка игры…</p>
+<!-- Кнопка новой партии и четыре экранные стрелки. -->
 <div class="actions">
   <button id="restart">Новая игра</button>
   <div class="arrows" aria-label="Управление">
@@ -67,114 +71,196 @@
 </div>
 <p>Стрелки или WASD для движения. Пробел начинает новую партию.</p>
 </main>
+<!-- Ввод, таймер, загрузка WebAssembly и отрисовка поля. -->
 <script>
+// Включаем строгий режим JavaScript, который выявляет часть ошибок исполнения.
 "use strict";
+// При сборке здесь появятся байты worm.wasm в формате Base64 для запуска без сервера.
 const moduleBytes = "__WORM_WASM__";
+// WIDTH и HEIGHT — размеры в клетках, CELL — размер клетки в пикселях, CELLS — всего клеток.
 const WIDTH = 28, HEIGHT = 16, CELL = 22, CELLS = WIDTH * HEIGHT;
+// Индексы для чтения счёта, состояния и длины по интерфейсу модуля.
 const SCORE = CELLS, STATUS = CELLS + 1, LENGTH = CELLS + 2;
+// Номера активного состояния и проигрыша. TURN_MS задаёт секунду между автоходами.
 const PLAYING = 1, LOST = 2, TURN_MS = 1000;
+// Находим холст с игровым полем в HTML.
 const canvas = document.getElementById("board");
+// Получаем команды двумерной отрисовки Canvas.
 const context = canvas.getContext("2d");
+// Элемент интерфейса для текущего счёта.
 const score = document.getElementById("score");
+// Элемент интерфейса для текущей длины червя.
 const length = document.getElementById("length");
+// Строка для подсказки, которая зависит от состояния партии.
 const statusLine = document.getElementById("status");
+// Панель поражения, которую показываем поверх поля.
 const loss = document.getElementById("loss");
+// Элемент для итогового счёта в панели поражения.
 const finalScore = document.getElementById("final-score");
+// Сообщения в порядке номеров состояний: ожидание, игра, проигрыш, победа.
 const messages = [
   "Нажми стрелку или WASD, чтобы начать. Собирай цифры и обходи стены и хвост.",
   "Собирай цифры, чтобы расти. Червь продолжает двигаться сам.",
   "Нажми пробел или «Новая игра», чтобы попробовать снова.",
   "Поле заполнено! Можно начать новую партию."
 ];
+// Таблица перевода клавиш браузера в коды направлений игрового модуля.
 const directions = {
+  // Стрелки получают те же команды, которые понимает исторический код.
   ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l",
+  // Коды физических клавиш WASD не зависят от раскладки.
   KeyA: "h", KeyS: "j", KeyW: "k", KeyD: "l"
 };
 
+// Создаёт экземпляр WebAssembly и подключает его к странице.
 async function boot() {
+  // Декодируем Base64 и получаем исходный массив байтов.
   const bytes = Uint8Array.from(atob(moduleBytes), char => char.charCodeAt(0));
+  // Браузер загружает байткод и создаёт экземпляр игры с собственной памятью.
   const { instance } = await WebAssembly.instantiate(bytes);
+  // Сохраняем доступ к его экспортированным функциям и памяти.
   const game = instance.exports;
+  // Момент ближайшего запланированного автоматического хода.
   let deadline = 0;
+  // Кэш состояния игры для таймера. Начальное значение соответствует ожиданию.
   let status = 0;
 
+  // Обновляет текстовые показатели и рисует поле из памяти WebAssembly.
   function draw() {
+    // Получаем массив символов прямо в памяти модуля, начиная с адреса поля.
     const field = new Uint8Array(game.memory.buffer, game.worm_board(), CELLS);
+    // Берём текущий счёт.
     const points = game.worm_read(SCORE);
+    // Обновляем цифру в заголовке.
     score.textContent = points;
+    // Выводим текущую длину.
     length.textContent = game.worm_read(LENGTH);
+    // Синхронизируем состояние страницы с модулем.
     status = game.worm_read(STATUS);
+    // При поражении дублируем счёт на отдельной панели.
     if (status === LOST) finalScore.textContent = points;
+    // Панель показывается только в состоянии LOST.
     loss.hidden = status !== LOST;
+    // Меняем текст подсказки только если он действительно поменялся.
     if (statusLine.textContent !== messages[status]) statusLine.textContent = messages[status];
+    // Выбираем цвет фона.
     context.fillStyle = "#111f17";
+    // Закрашиваем старый кадр полностью.
     context.fillRect(0, 0, canvas.width, canvas.height);
+    // Моноширинный шрифт делает символы поля равными по ширине.
     context.font = "bold 18px ui-monospace, Consolas, monospace";
+    // Вертикально выравниваем символы по центру клетки.
     context.textBaseline = "middle";
+    // Горизонтально выравниваем символы по центру клетки.
     context.textAlign = "center";
+    // Последовательно рисуем каждую клетку массива.
     for (let index = 0; index < CELLS; index++) {
+      // Читаем числовой код символа текущей клетки.
       const tile = field[index];
+      // По остатку получаем столбец и переводим его в пиксели.
       const x = (index % WIDTH) * CELL;
+      // По целой части получаем строку и переводим её в пиксели.
       const y = Math.floor(index / WIDTH) * CELL;
+      // Число 32 — код пробела, то есть пустой клетки.
       if (tile === 32) {
+        // Для пустой клетки выбираем цвет фоновой точки.
         context.fillStyle = "#264031";
+        // Рисуем маленькую точку в центре пустой клетки.
         context.fillRect(x + 10, y + 10, 2, 2);
+        // Дальше к следующей клетке, потому что текст здесь не нужен.
         continue;
       }
+      // Цвет стены выбирается для *, цвет головы — для @.
       context.fillStyle = tile === 42 ? "#63846d" : tile === 64 ? "#cff99f"
+        // Код 111 обозначает o. Оставшийся цвет используется для цифр.
         : tile === 111 ? "#89c870" : "#ffd27a";
+      // Превращаем код обратно в символ и рисуем его в центре клетки.
       context.fillText(String.fromCharCode(tile), x + CELL / 2, y + CELL / 2 + 1);
     }
   }
 
+  // После принятого хода обновляет таймер и экран.
   function refreshAfterMove() {
+    // Очередной автоход будет через секунду от принятого движения.
     deadline = performance.now() + TURN_MS;
+    // Показываем актуальное состояние модуля.
     draw();
   }
 
+  // Передаёт ручное направление в игровой модуль.
   function turn(direction) {
+    // Преобразуем букву в код. Обновляем время и экран только если поворот принят.
     if (game.worm_turn(direction.charCodeAt(0))) refreshAfterMove();
   }
 
+  // Тест может задать seed через адрес и получить воспроизводимую партию.
   const fixedSeed = new URLSearchParams(location.search).get("seed");
+  // Создаёт новую партию и перерисовывает страницу.
   function reset() {
+    // Получаем одно случайное 32-битное число для обычной партии.
     const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
+    // Передаём случайное число или значение тестового параметра, приведённое к беззнаковому.
     game.worm_init(fixedSeed === null ? randomSeed : Number(fixedSeed) >>> 0);
+    // Показываем актуальное состояние модуля.
     draw();
   }
 
+  // Браузер вызывает эту функцию перед кадром, передавая время now.
   function tick(now) {
+    // Выполняем автоход только в активной партии на видимой странице и после истечения интервала.
     if (status === PLAYING && now >= deadline && !document.hidden) {
+      // Ноль означает ход по таймеру в сохранённом направлении.
       game.worm_step(0);
+      // После автоматического шага планируем следующий и рисуем кадр.
       refreshAfterMove();
     }
+    // Просим браузер вызвать tick перед очередной перерисовкой.
     requestAnimationFrame(tick);
   }
 
+  // При смене вкладки отсчитываем интервал заново, чтобы игра не накопила автоходы.
   document.addEventListener("visibilitychange", () => { deadline = performance.now() + TURN_MS; });
+  // Кнопка новой партии вызывает reset.
   document.getElementById("restart").addEventListener("click", reset);
+  // Находим все четыре экранные кнопки направления.
   for (const button of document.querySelectorAll("button[data-move]"))
+    // Берём направление из HTML-атрибута data-move.
     button.addEventListener("click", () => turn(button.dataset.move));
 
+  // Обрабатываем нажатия клавиатуры на странице.
   window.addEventListener("keydown", event => {
+    // Пропускаем системные комбинации и сочетания браузера.
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // Пробел — команда перезапуска, поэтому обрабатываем её отдельно.
     if (event.code === "Space") {
+      // Отключаем стандартное действие клавиши, например прокрутку страницы.
       event.preventDefault();
+      // При удержании пробела не сбрасываем партию многократно.
       if (!event.repeat) reset();
+      // Перезапуск обработан. Проверять направления для пробела больше не нужно.
       return;
     }
+    // Смотрим физический код клавиши, поэтому WASD работают и в русской раскладке.
     const key = directions[event.code];
+    // Продолжаем только для клавиш, которые входят в таблицу управления.
     if (key) {
+      // Отключаем стандартное действие клавиши, например прокрутку страницы.
       event.preventDefault();
+      // Одно нажатие даёт один ручной ход независимо от автоповтора клавиатуры.
       if (!event.repeat) turn(key);
     }
   });
 
+  // После загрузки показываем начальное поле.
   reset();
+  // Просим браузер вызвать tick перед очередной перерисовкой.
   requestAnimationFrame(tick);
 }
+// Показываем сообщение, если браузер не смог запустить игру.
 boot().catch(error => {
+  // Выводим понятное сообщение на странице.
   statusLine.textContent = "Не удалось запустить WebAssembly в этом браузере.";
+  // Подробности технической ошибки сохраняются в консоли браузера.
   console.error(error);
 });
 </script>
